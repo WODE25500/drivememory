@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "drivememory-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "drivememory-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dunce",
  "rusqlite",

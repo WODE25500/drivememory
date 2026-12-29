@@ -1,62 +1,65 @@
-# DriveMemory 第一版产品说明
+# DriveMemory Product Specification
 
-## 定位
+## Positioning
 
-DriveMemory 是面向多硬盘、外置视频素材盘和长期冷存储用户的本地只读目录。
+DriveMemory is a local read-only catalog for users who work with multiple
+drives, external video media, and long-term cold storage.
 
-核心承诺：
+Core promise:
 
-> 拔掉硬盘后，仍然可以搜索并确认某个文件曾经保存在哪块盘、哪个目录。
+> After a drive is unplugged, you can still search for a file and identify the
+> drive and directory where it was last seen.
 
-第一版不尝试替代资源管理器，也不移动、删除、上传或修改用户文件。
+The first milestone does not replace Explorer and never moves, deletes,
+uploads, or modifies source files.
 
-## 目标用户
+## Target users
 
-- 摄影师、剪辑师和 VJ：拥有多块外置素材盘，需要在现场快速确认素材位置。
-- 音乐制作人：收藏大量采样、工程和现场录音。
-- 资料收藏者：长期保存硬盘、移动固态硬盘和离线备份。
-- 后续用户：让本地 AI Agent 查询当前没有连接的素材目录。
+- Photographers, editors, and VJs with multiple external media drives.
+- Music producers with large collections of samples, projects, and live recordings.
+- Data hoarders maintaining hard drives, portable SSDs, and offline backups.
+- Future users who want local AI agents to query catalogs of disconnected drives.
 
-## 第一里程碑验收标准
+## First-milestone acceptance criteria
 
-1. 用户扫描一个目录后，可以在数据库中查询到文件名称、相对路径、大小和修改时间。
-2. 即使源目录被删除或对应硬盘被拔掉，搜索仍能返回索引结果和上次出现位置。
-3. 同一物理卷重新出现时，可以通过卷身份找到当前挂载点；新盘符不会改变卷身份。
-4. 对同一来源再次扫描时，新文件被加入，修改文件被更新，已删除文件被移除。
-5. 同一物理卷下扫描两个不同子目录时，两次扫描互不覆盖。
-6. 中文文件名、带空格路径、英文大小写查询和至少三字符的模糊子串查询可命中。
-7. 扫描错误、权限错误和空目录不会导致整个数据库损坏。
-8. `cargo test`、`cargo fmt --check` 和 `cargo clippy --all-targets -- -D warnings` 全部通过。
+1. Scan a directory and persist file names, relative paths, sizes, and modification times.
+2. Search continues to return indexed results and last-seen locations after the source is removed.
+3. Reconnecting the same physical volume resolves its current mount point independently of drive-letter changes.
+4. Rescanning a source adds new files, updates changed files, and removes missing entries.
+5. Scanning two subdirectories on the same volume does not remove the other source.
+6. Chinese file names, paths containing spaces, case-insensitive English, and three-or-more-character substring queries work.
+7. Scan and permission errors, as well as empty directories, do not corrupt the catalog.
+8. `cargo test`, `cargo fmt --check`, and `cargo clippy --all-targets -- -D warnings` pass.
 
-## 第一版非目标
+## Non-goals
 
-- 不复制或移动文件。
-- 不做完整文件管理器。
-- 不读取文件内容或建立缩略图。
-- 不做云同步。
-- 不提供 AI 语义搜索。
-- 不提供 macOS 或 Linux 的外置卷身份兼容保证。
+- Copying or moving files.
+- Becoming a full file manager.
+- Reading file contents or generating thumbnails.
+- Cloud synchronization.
+- AI semantic search.
+- Guaranteed external-volume identity compatibility on macOS or Linux.
 
-## 后续路线
+## Roadmap
 
-### 第二阶段：可演示桌面版
+### Milestone 2: Desktop preview
 
-- Tauri 桌面界面。
-- 搜索、筛选、文件信息卡片和盘符在线状态。
-- 一键打开当前在线文件。
-- 标签、收藏夹和扫描进度。
+- Tauri desktop interface.
+- Search, filters, file details, and volume online status.
+- Open an online file with one action.
+- Tags, favorites, and scan progress.
 
-### 第三阶段：媒体素材体验
+### Milestone 3: Media catalog
 
-- 视频时长、分辨率、帧率和基础缩略图。
-- 素材类型筛选和批量预扫描。
-- 可移植数据库与导出导入。
-- 重复扫描性能基准和百万文件压力测试。
+- Video duration, resolution, frame rate, and basic thumbnails.
+- Media-type filters and batch indexing.
+- Portable catalog import and export.
+- Rescan performance benchmarks and million-file stress tests.
 
-### 第四阶段：本地 AI Agent
+### Milestone 4: Local AI agent
 
-- 本地图像与文本向量搜索。
-- 本地语音转写和字幕检索。
-- MCP Server：允许 Agent 查询断开的硬盘目录。
-- 模型必须作为可选项；没有模型时，基础索引功能保持完整可用。
+- Local image and text vector search.
+- Local speech transcription and subtitle indexing.
+- MCP server for querying catalogs of disconnected drives.
+- Models remain optional; the base catalog stays fully useful without a model.
 

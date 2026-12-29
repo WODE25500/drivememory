@@ -7,9 +7,13 @@ use drivememory_core::Catalog;
 use time::{OffsetDateTime, UtcOffset};
 
 #[derive(Debug, Parser)]
-#[command(name = "drivememory", version, about = "离线外置盘和素材目录索引器")]
+#[command(
+    name = "drivememory",
+    version,
+    about = "Offline external-drive and media catalog"
+)]
 struct Cli {
-    /// SQLite 索引数据库位置；默认使用系统本地数据目录。
+    /// Path to the SQLite catalog; defaults to the system local data directory.
     #[arg(long, global = true)]
     catalog: Option<PathBuf>,
 
@@ -19,13 +23,13 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// 扫描一个磁盘根目录或素材文件夹。
+    /// Scan a volume root or media directory.
     Scan {
         path: PathBuf,
         #[arg(long)]
         json: bool,
     },
-    /// 搜索已经建立的离线索引。
+    /// Search the existing offline catalog.
     Search {
         query: String,
         #[arg(short, long, default_value_t = 20)]
@@ -33,17 +37,17 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// 列出索引中记住的卷和在线状态。
+    /// List remembered volumes and their online status.
     Volumes {
         #[arg(long)]
         json: bool,
     },
-    /// 列出已经扫描的根目录。
+    /// List scanned source directories.
     Sources {
         #[arg(long)]
         json: bool,
     },
-    /// 显示索引统计。
+    /// Show catalog statistics.
     Stats {
         #[arg(long)]
         json: bool,
@@ -54,24 +58,24 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let catalog_path = cli.catalog.unwrap_or_else(default_catalog_path);
     let mut catalog = Catalog::open(&catalog_path)
-        .with_context(|| format!("无法打开索引数据库 {}", catalog_path.display()))?;
+        .with_context(|| format!("cannot open catalog {}", catalog_path.display()))?;
 
     match cli.command {
         Command::Scan { path, json } => {
             let report = catalog
                 .scan_root(&path)
-                .with_context(|| format!("无法扫描 {}", path.display()))?;
+                .with_context(|| format!("cannot scan {}", path.display()))?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                println!("扫描完成: {}", report.root.display());
-                println!("卷标识: {}", report.volume_key);
-                println!("文件: {}", report.files_seen);
-                println!("清理已删除: {}", report.files_removed);
-                println!("目录: {}", report.directories_seen);
-                println!("耗时: {} ms", report.elapsed_ms);
+                println!("Scan complete: {}", report.root.display());
+                println!("Volume ID: {}", report.volume_key);
+                println!("Files: {}", report.files_seen);
+                println!("Removed: {}", report.files_removed);
+                println!("Directories: {}", report.directories_seen);
+                println!("Elapsed: {} ms", report.elapsed_ms);
                 if report.warning_count > 0 {
-                    println!("警告: {}", report.warning_count);
+                    println!("Warnings: {}", report.warning_count);
                     for warning in &report.warnings {
                         println!("  - {warning}");
                     }
@@ -83,13 +87,13 @@ fn main() -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&results)?);
             } else if results.is_empty() {
-                println!("没有找到匹配文件。");
+                println!("No matching files.");
             } else {
                 for result in results {
                     let state = if result.volume_online {
-                        "卷在线"
+                        "volume online"
                     } else {
-                        "卷离线"
+                        "volume offline"
                     };
                     println!(
                         "[{state}] #{} {} | {} | {}",
@@ -99,9 +103,9 @@ fn main() -> Result<()> {
                         result.volume_label
                     );
                     if let Some(path) = result.open_path {
-                        println!("  当前路径: {}", path.display());
+                        println!("  Current path: {}", path.display());
                     } else {
-                        println!("  上次路径: {}", result.last_seen_path.display());
+                        println!("  Last seen: {}", result.last_seen_path.display());
                     }
                 }
             }
@@ -111,15 +115,15 @@ fn main() -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&volumes)?);
             } else if volumes.is_empty() {
-                println!("尚未建立任何卷索引。");
+                println!("No volume indexes yet.");
             } else {
                 for volume in volumes {
                     let state = match volume.online_mount {
-                        Some(path) => format!("在线 {}", path.display()),
-                        None => "离线".to_owned(),
+                        Some(path) => format!("online {}", path.display()),
+                        None => "offline".to_owned(),
                     };
                     println!(
-                        "[{state}] {} | {} | {} | 上次挂载 {}",
+                        "[{state}] {} | {} | {} | last mount {}",
                         volume.volume_key,
                         display_label(&volume.label),
                         volume.file_system,
@@ -133,14 +137,14 @@ fn main() -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&sources)?);
             } else if sources.is_empty() {
-                println!("尚未扫描任何目录。");
+                println!("No source directories have been scanned.");
             } else {
                 for source in sources {
                     let path = source.online_path.unwrap_or_else(|| {
                         join_relative(&source.last_seen_mount, &source.root_relative)
                     });
                     println!(
-                        "#{} {} 个文件 | {} | 上次扫描 {}",
+                        "#{} {} files | {} | last scanned {}",
                         source.id,
                         source.file_count,
                         path.display(),
@@ -154,10 +158,10 @@ fn main() -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&stats)?);
             } else {
-                println!("卷: {}", stats.volumes);
-                println!("来源目录: {}", stats.sources);
-                println!("文件: {}", stats.files);
-                println!("索引总大小: {}", human_size(stats.total_size_bytes));
+                println!("Volumes: {}", stats.volumes);
+                println!("Sources: {}", stats.sources);
+                println!("Files: {}", stats.files);
+                println!("Indexed size: {}", human_size(stats.total_size_bytes));
             }
         }
     }
@@ -192,7 +196,7 @@ fn human_size(bytes: u64) -> String {
 
 fn display_label(label: &str) -> &str {
     if label.is_empty() {
-        "未命名卷"
+        "Unnamed volume"
     } else {
         label
     }
@@ -207,7 +211,7 @@ fn format_time(timestamp: i64) -> String {
             time.to_offset(offset)
         })
         .and_then(|time| time.format(&format).ok())
-        .unwrap_or_else(|| "未知".to_owned())
+        .unwrap_or_else(|| "unknown".to_owned())
 }
 
 fn join_relative(mount: &Path, relative: &str) -> PathBuf {

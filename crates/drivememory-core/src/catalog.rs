@@ -314,7 +314,7 @@ fn scan_entries(
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                add_warning(report, format!("扫描错误: {error}"));
+                add_warning(report, format!("scan error: {error}"));
                 continue;
             }
         };
@@ -343,7 +343,7 @@ fn index_file(
         Err(error) => {
             add_warning(
                 report,
-                format!("无法读取 {}: {error}", entry.path().display()),
+                format!("cannot read {}: {error}", entry.path().display()),
             );
             return Ok(false);
         }
@@ -353,7 +353,10 @@ fn index_file(
         Err(error) => {
             add_warning(
                 report,
-                format!("无法计算相对路径 {}: {error}", entry.path().display()),
+                format!(
+                    "cannot compute relative path for {}: {error}",
+                    entry.path().display()
+                ),
             );
             return Ok(false);
         }
