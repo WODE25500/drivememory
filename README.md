@@ -1,5 +1,15 @@
 # DriveMemory
 
+**Remember what is on a drive that is no longer connected.**
+
+DriveMemory is a local-first Windows catalog for external drives and media
+libraries. It keeps a read-only index of file names, paths, sizes, timestamps,
+and volume identity so you can search a disk even after unplugging it.
+
+This is an early `0.1.0` preview. The first milestone provides the Rust core
+and CLI; the desktop UI, media previews, local semantic search, and MCP server
+are intentionally deferred.
+
 拔掉硬盘，也还能搜到里面有什么。
 
 DriveMemory 是一个本地优先的外置盘与素材目录索引器。第一版提供 Rust 核心库和命令行工具：
@@ -11,13 +21,18 @@ DriveMemory 是一个本地优先的外置盘与素材目录索引器。第一�
 - 重复扫描时增量更新，并清理已经删除的文件。
 - 数据只保存在本机 SQLite 数据库中。
 
+## 下载
+
+Windows 用户可以从 [GitHub Releases](https://github.com/WODE25500/drivememory/releases)
+下载 `drivememory.exe`。当前版本尚未进行代码签名，SmartScreen 可能显示提示。
+
 ## 当前状态
 
 `0.1.0` 是第一里程碑，只做索引核心和 CLI。桌面 UI、缩略图、媒体时长、本地语义搜索和 MCP 接口尚未实现。
 
 ## 运行
 
-需要 Rust 1.85 或更新版本。
+需要 Rust 1.89 或更新版本。
 
 ```powershell
 cargo build --release -p drivememory
@@ -64,4 +79,14 @@ docs/
 - Windows 使用卷 GUID 识别物理卷；非 Windows 平台目前只提供便携路径标识，尚未完成可与 Windows 对齐的卷识别。
 - 权限不足或已经消失的文件会被记录为扫描警告，不会中止整个扫描。
 - FTS5 trigram 搜索用于三字符及以上查询；更短的查询会退回到本地 `LIKE` 搜索。
+
+## 数据与隐私
+
+- 当前 CLI 不访问网络、不包含遥测，也不会读取或上传文件内容。
+- 索引数据库以明文 SQLite 文件保存在本机，其中包含文件名、相对路径、大小和修改时间。
+- 请不要把 `catalog.db` 当作可公开分享的文件；它可能暴露用户的目录结构和文件名。
+- 删除索引条目不会删除源文件。目前尚未提供 GUI 清理命令，可以关闭程序后删除数据库重新扫描。
+- 项目只申请读取用户主动选择目录的权限，不请求管理员权限。
+
+安全报告方式见 [SECURITY.md](SECURITY.md)。
 

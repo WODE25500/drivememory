@@ -2,7 +2,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, params};
-use walkdir::WalkDir;
+use walkdir::{DirEntry, WalkDir};
 
 use crate::error::{CatalogError, Result};
 use crate::model::{CatalogStats, FileMatch, ScanReport, SourceSummary, VolumeSummary};
@@ -64,7 +64,8 @@ CREATE TRIGGER files_after_delete AFTER DELETE ON files BEGIN
     VALUES('delete', old.id, old.name, old.relative_path);
 END;
 
-CREATE TRIGGER files_after_update AFTER UPDATE ON files BEGIN
+CREATE TRIGGER files_after_update
+AFTER UPDATE OF name, relative_path ON files BEGIN
     INSERT INTO files_fts(files_fts, rowid, name, relative_path)
     VALUES('delete', old.id, old.name, old.relative_path);
     INSERT INTO files_fts(rowid, name, relative_path)
@@ -112,20 +113,10 @@ impl Catalog {
         let now = unix_timestamp();
         let transaction = self.connection.transaction()?;
 
-        upsert_volume(&transaction, &volume, now)?;
-        let volume_id = query_volume_id(&transaction, &volume.key)?;
-        upsert_source(
-            &transaction,
-            volume_id,
-            &source_relative,
-            &volume.mount_root,
-            now,
-        )?;
-        let (source_id, generation) =
-            allocate_scan_generation(&transaction, volume_id, &source_relative)?;
+        let registration = register_scan(&transaction, &volume, &source_relative, now)?;
 
         let mut report = ScanReport {
-            source_id,
+            source_id: registration.source_id,
             volume_key: volume.key.clone(),
             root: canonical_root.clone(),
             files_seen: 0,
@@ -136,100 +127,21 @@ impl Catalog {
             elapsed_ms: 0,
         };
 
-        for entry in WalkDir::new(&canonical_root).follow_links(false) {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    add_warning(&mut report, format!("扫描错误: {error}"));
-                    continue;
-                }
-            };
-
-            if entry.depth() == 0 || entry.file_type().is_dir() {
-                if entry.file_type().is_dir() {
-                    report.directories_seen += 1;
-                }
-                continue;
-            }
-            if !entry.file_type().is_file() {
-                continue;
-            }
-
-            let metadata = match entry.metadata() {
-                Ok(metadata) => metadata,
-                Err(error) => {
-                    add_warning(
-                        &mut report,
-                        format!("无法读取 {}: {error}", entry.path().display()),
-                    );
-                    continue;
-                }
-            };
-            let relative = match entry.path().strip_prefix(&canonical_root) {
-                Ok(relative) => normalize_relative(relative)?,
-                Err(error) => {
-                    add_warning(
-                        &mut report,
-                        format!("无法计算相对路径 {}: {error}", entry.path().display()),
-                    );
-                    continue;
-                }
-            };
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let extension = Path::new(&name)
-                .extension()
-                .map(|value| value.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            let modified_at = metadata.modified().ok().and_then(system_time_to_unix);
-            let size_bytes = metadata.len().min(i64::MAX as u64) as i64;
-
-            transaction.execute(
-                r#"
-                INSERT INTO files (
-                    source_id, relative_path, name, extension,
-                    size_bytes, modified_at, last_seen_scan
-                )
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                ON CONFLICT(source_id, relative_path) DO UPDATE SET
-                    name = excluded.name,
-                    extension = excluded.extension,
-                    size_bytes = excluded.size_bytes,
-                    modified_at = excluded.modified_at,
-                    last_seen_scan = excluded.last_seen_scan
-                "#,
-                params![
-                    source_id,
-                    relative,
-                    name,
-                    extension,
-                    size_bytes,
-                    modified_at,
-                    generation
-                ],
-            )?;
-            report.files_seen += 1;
-        }
-
-        report.files_removed = transaction.execute(
-            "DELETE FROM files WHERE source_id = ?1 AND last_seen_scan <> ?2",
-            params![source_id, generation],
-        )? as u64;
-        transaction.execute(
-            r#"
-            UPDATE sources
-            SET last_seen_mount = ?1, last_scan_generation = ?2, last_scan_at = ?3
-            WHERE id = ?4
-            "#,
-            params![
-                volume.mount_root.to_string_lossy(),
-                generation,
-                now,
-                source_id
-            ],
+        scan_entries(
+            &transaction,
+            &canonical_root,
+            registration.source_id,
+            registration.generation,
+            &mut report,
         )?;
-        transaction.execute(
-            "UPDATE volumes SET last_seen_mount = ?1, last_seen_at = ?2 WHERE id = ?3",
-            params![volume.mount_root.to_string_lossy(), now, volume_id],
+        finalize_scan(
+            &transaction,
+            &volume,
+            registration.volume_id,
+            registration.source_id,
+            registration.generation,
+            now,
+            &mut report,
         )?;
         transaction.commit()?;
         report.elapsed_ms = elapsed_millis(started);
@@ -359,6 +271,213 @@ fn migrate(connection: &Connection) -> Result<()> {
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch("PRAGMA user_version = 1;")?;
     }
+    Ok(())
+}
+
+struct ScanRegistration {
+    volume_id: i64,
+    source_id: i64,
+    generation: i64,
+}
+
+fn register_scan(
+    connection: &Connection,
+    volume: &PlatformVolume,
+    source_relative: &str,
+    now: i64,
+) -> Result<ScanRegistration> {
+    upsert_volume(connection, volume, now)?;
+    let volume_id = query_volume_id(connection, &volume.key)?;
+    upsert_source(
+        connection,
+        volume_id,
+        source_relative,
+        &volume.mount_root,
+        now,
+    )?;
+    let (source_id, generation) = allocate_scan_generation(connection, volume_id, source_relative)?;
+    Ok(ScanRegistration {
+        volume_id,
+        source_id,
+        generation,
+    })
+}
+
+fn scan_entries(
+    connection: &Connection,
+    root: &Path,
+    source_id: i64,
+    generation: i64,
+    report: &mut ScanReport,
+) -> Result<()> {
+    for entry in WalkDir::new(root).follow_links(false) {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                add_warning(report, format!("扫描错误: {error}"));
+                continue;
+            }
+        };
+
+        if entry.file_type().is_dir() {
+            report.directories_seen += 1;
+        } else if entry.file_type().is_file()
+            && index_file(connection, root, &entry, source_id, generation, report)?
+        {
+            report.files_seen += 1;
+        }
+    }
+    Ok(())
+}
+
+fn index_file(
+    connection: &Connection,
+    root: &Path,
+    entry: &DirEntry,
+    source_id: i64,
+    generation: i64,
+    report: &mut ScanReport,
+) -> Result<bool> {
+    let metadata = match entry.metadata() {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            add_warning(
+                report,
+                format!("无法读取 {}: {error}", entry.path().display()),
+            );
+            return Ok(false);
+        }
+    };
+    let relative = match entry.path().strip_prefix(root) {
+        Ok(relative) => normalize_relative(relative)?,
+        Err(error) => {
+            add_warning(
+                report,
+                format!("无法计算相对路径 {}: {error}", entry.path().display()),
+            );
+            return Ok(false);
+        }
+    };
+    let name = entry.file_name().to_string_lossy().into_owned();
+    let extension = Path::new(&name)
+        .extension()
+        .map(|value| value.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let modified_at = metadata.modified().ok().and_then(system_time_to_unix);
+    let size_bytes = metadata.len().min(i64::MAX as u64) as i64;
+
+    upsert_file(
+        connection,
+        FileRecord {
+            source_id,
+            relative_path: &relative,
+            name: &name,
+            extension: &extension,
+            size_bytes,
+            modified_at,
+            generation,
+        },
+    )?;
+    Ok(true)
+}
+
+struct FileRecord<'a> {
+    source_id: i64,
+    relative_path: &'a str,
+    name: &'a str,
+    extension: &'a str,
+    size_bytes: i64,
+    modified_at: Option<i64>,
+    generation: i64,
+}
+
+fn upsert_file(connection: &Connection, file: FileRecord<'_>) -> Result<()> {
+    connection.execute(
+        r#"
+        INSERT INTO files (
+            source_id, relative_path, name, extension,
+            size_bytes, modified_at, last_seen_scan
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        ON CONFLICT(source_id, relative_path) DO UPDATE SET
+            last_seen_scan = excluded.last_seen_scan
+        "#,
+        params![
+            file.source_id,
+            file.relative_path,
+            file.name,
+            file.extension,
+            file.size_bytes,
+            file.modified_at,
+            file.generation
+        ],
+    )?;
+
+    // Keep the scan marker separate from searchable metadata. An unchanged file
+    // on a full rescan therefore does not trigger a needless FTS delete/insert.
+    connection.execute(
+        r#"
+        UPDATE files
+        SET name = ?3
+        WHERE source_id = ?1
+          AND relative_path = ?2
+          AND name IS NOT ?3
+        "#,
+        params![file.source_id, file.relative_path, file.name],
+    )?;
+    connection.execute(
+        r#"
+        UPDATE files
+        SET extension = ?3, size_bytes = ?4, modified_at = ?5
+        WHERE source_id = ?1
+          AND relative_path = ?2
+          AND (
+              extension IS NOT ?3
+              OR size_bytes IS NOT ?4
+              OR modified_at IS NOT ?5
+          )
+        "#,
+        params![
+            file.source_id,
+            file.relative_path,
+            file.extension,
+            file.size_bytes,
+            file.modified_at
+        ],
+    )?;
+    Ok(())
+}
+
+fn finalize_scan(
+    connection: &Connection,
+    volume: &PlatformVolume,
+    volume_id: i64,
+    source_id: i64,
+    generation: i64,
+    now: i64,
+    report: &mut ScanReport,
+) -> Result<()> {
+    report.files_removed = connection.execute(
+        "DELETE FROM files WHERE source_id = ?1 AND last_seen_scan <> ?2",
+        params![source_id, generation],
+    )? as u64;
+    connection.execute(
+        r#"
+        UPDATE sources
+        SET last_seen_mount = ?1, last_scan_generation = ?2, last_scan_at = ?3
+        WHERE id = ?4
+        "#,
+        params![
+            volume.mount_root.to_string_lossy(),
+            generation,
+            now,
+            source_id
+        ],
+    )?;
+    connection.execute(
+        "UPDATE volumes SET last_seen_mount = ?1, last_seen_at = ?2 WHERE id = ?3",
+        params![volume.mount_root.to_string_lossy(), now, volume_id],
+    )?;
     Ok(())
 }
 

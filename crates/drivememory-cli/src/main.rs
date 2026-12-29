@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Local};
 use clap::{Parser, Subcommand};
 use directories::BaseDirs;
 use drivememory_core::Catalog;
+use time::{OffsetDateTime, UtcOffset};
 
 #[derive(Debug, Parser)]
 #[command(name = "drivememory", version, about = "离线外置盘和素材目录索引器")]
@@ -199,12 +199,14 @@ fn display_label(label: &str) -> &str {
 }
 
 fn format_time(timestamp: i64) -> String {
-    DateTime::from_timestamp(timestamp, 0)
+    let format = time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]");
+    OffsetDateTime::from_unix_timestamp(timestamp)
+        .ok()
         .map(|time| {
-            time.with_timezone(&Local)
-                .format("%Y-%m-%d %H:%M")
-                .to_string()
+            let offset = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
+            time.to_offset(offset)
         })
+        .and_then(|time| time.format(&format).ok())
         .unwrap_or_else(|| "未知".to_owned())
 }
 
