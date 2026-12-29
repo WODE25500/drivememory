@@ -6,7 +6,7 @@ DriveMemory is a local-first Windows catalog for external drives and media
 libraries. It keeps a read-only index of file names, paths, sizes, timestamps,
 and volume identity so you can search a disk even after unplugging it.
 
-This is an early `0.1.0` preview. The first milestone provides the Rust core
+This is an early `0.1.1` preview. The first milestone provides the Rust core
 and CLI; the desktop UI, media previews, local semantic search, and MCP server
 are intentionally deferred.
 
@@ -28,7 +28,7 @@ Windows 用户可以从 [GitHub Releases](https://github.com/WODE25500/drivememo
 
 ## 当前状态
 
-`0.1.0` 是第一里程碑，只做索引核心和 CLI。桌面 UI、缩略图、媒体时长、本地语义搜索和 MCP 接口尚未实现。
+`0.1.1` 是第一里程碑的补丁版本，只做索引核心和 CLI。桌面 UI、缩略图、媒体时长、本地语义搜索和 MCP 接口尚未实现。
 
 ## 运行
 
@@ -89,4 +89,6 @@ docs/
 - 项目只申请读取用户主动选择目录的权限，不请求管理员权限。
 
 安全报告方式见 [SECURITY.md](SECURITY.md)。
+
+版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
